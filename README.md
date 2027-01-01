@@ -2,7 +2,7 @@
 
 HackOrbit'27, PS05. Three rule-based agents share one **simulated** GPU for six one-hour slots. After slot 1, slot 4 goes offline and Boreal's checkpoint is corrupted. The agents renegotiate what is left without showing each other their private notes.
 
-No real GPU is provisioned, no workload runs, and no API key or external service is needed. **There is no AI model in this project:** the agents follow fixed rules.
+No real GPU is provisioned, no workload runs, and no API key or external service is needed. By default the agents follow fixed rules and **no AI model is used**. An optional mode lets NVIDIA Nemotron pick between an agent's legal moves. It never decides the allocation, and it has so far been tested only with simulated replies.
 
 ## Outcome
 
@@ -57,6 +57,8 @@ Atlas worker    Boreal worker    Cobalt worker     each checks offers itself
 |---|---|
 | `src/agents/` | One module and one Web Worker per agent, each with its own constraints, code and feasibility checks |
 | `src/agents/negotiator.ts` | Shared helpers, including the search that completes an offer around wanted slots |
+| `src/agents/advisor.ts` | Optional: lists an agent's legal moves and asks the server which to make |
+| `api/agent-move.js` | Optional: the server route that holds the NVIDIA key |
 | `src/protocol/messages.ts` | Message types and the disclosure gate |
 | `src/coordinator/` | Turn-taking, the round limit, checking objections, and the append-only log |
 | `src/engine/` | Feasibility, scoring and exhaustive search |
@@ -81,9 +83,36 @@ Atlas worker    Boreal worker    Cobalt worker     each checks offers itself
 
 **Privacy.** Messages between agents are rebuilt from an allowlist of fields, and no field accepts free text. Agents withhold their notes, the reason a requirement changed, and their fallback preferences from each other. The audience is told about the checkpoint, because the page sets it.
 
+## Optional Nemotron mode
+
+It is off unless the server sets both variables:
+
+| Variable | Value |
+|---|---|
+| `NVIDIA_API_KEY` | An NVIDIA key with access to `nvidia/nemotron-3.5-decision-8b`, stored as a Secret. Never prefix it with `VITE_`, which would publish it |
+| `NEMOTRON_ENABLED` | `true` |
+
+**What it chooses.** The agent's rules always answer first. If they make an offer, the page lists that move with the agent's alternatives. Every alternative offer must pass the agent's own feasibility check, and is left out if another offer beats it. There are three kinds of choice, and the transcript names which one it was:
+
+- **Trade-off:** more for the agent, or a fairer schedule. Atlas has this when it opens the PS05 scenario.
+- **Fairness only:** the agent gets the same result either way, but one offer is fairer. Boreal has this when it opens the what-if, where its rule-based move is the less fair one. It is not a trade-off.
+- **Giving way:** press a better and fairer counteroffer, or cooperate by accepting the current offer. Giving way gains the agent nothing.
+
+ Nemotron returns the id of one listed move, and anything else is refused. Many turns have no real choice, and the model is not asked then.
+
+**What it cannot do.** It writes no text and no schedules. Its pick goes through the same gate and coordinator as any other move, and the engine and validator still decide the result. A poor pick changes the conversation, not the allocation.
+
+**When it fails.** A missing key, error, timeout or unusable answer means the agent's rule-based move is used, and the rules finish that run. The transcript says who picked each move and why the rules took over. It separates a missing setup, an error from NVIDIA, no connection, a timeout, an unusable reply, and a request that was never sent. Waiting is capped at 12 seconds per run.
+
+**When a visitor leaves.** The browser drops its request and ignores any late answer. The server's request to NVIDIA is not cancelled. It ends when NVIDIA replies or after 4 seconds, and may still use quota.
+
+**What NVIDIA receives.** Who is speaking, the offer on the table, the possible moves and their results, the fairness rule, and each group's past shortfalls. Notes, stated needs and the checkpoint are not sent, but the results can hint at whether Boreal needs consecutive slots. Requests go out as soon as Nemotron is selected, before **Run the failure** is pressed.
+
+`npm run dev` does not run the server route, so Nemotron mode falls back to the rules there. The route is public, so add a rate limit for `/api/agent-move` before enabling it.
+
 ## Limitations
 
-- The agents are deterministic rules, not AI models. They share the scoring rule and the offer helper, so they are not independent strategists.
+- The agents are deterministic rules, not AI models. In Nemotron mode a model picks some of their moves, but the rules still define which moves exist. They share the scoring rule and the offer helper, so they are not independent strategists.
 - Privacy here means limiting what agents share. It is not cryptography. The research notes are fictional, have no effect on decisions, and can be read by anyone in the worker files and in this repository.
 - The engine has the final say, so the agents cannot settle on a less fair schedule.
 - Agents are assumed to state their needs truthfully.
@@ -108,4 +137,4 @@ npx vercel login
 npx vercel deploy --prod
 ```
 
-`vercel.json` holds the build settings and security headers.
+`vercel.json` holds the build settings and security headers. The page may connect only to its own site.

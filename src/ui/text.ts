@@ -1,3 +1,4 @@
+import type { Choice, Nature, Why } from '../agents/advisor';
 import type { LogEvent } from '../coordinator/coordinator';
 import { LEDGER } from '../domain/scenario';
 import { AGENTS } from '../domain/types';
@@ -58,9 +59,57 @@ export function headline(e: LogEvent): string {
       if (m.type === 'COUNTER') return `${who} counters: ${held(m.schedule, m.from)} for itself, and a fairer score.`;
       if (m.type === 'ACCEPT') return `${who} accepts. This is the best result it can get.`;
       if (m.type === 'REJECT') return `${who} rejects the offer: ${OBJECTION[m.reason]}.`;
+      if (m.reason === 'CHOOSES_TO_YIELD') return `${who} gives way, although it had a fairer counteroffer.`;
       return `${who} concedes. It has no fairer alternative to offer.`;
     }
   }
+}
+
+const WHY: Record<Why, string> = {
+  off: 'Nemotron is not switched on here, so nothing was sent to NVIDIA',
+  'bad-request': 'This site refused the request, so nothing was sent to NVIDIA',
+  'site-limit': 'This site’s request limit was reached, so nothing was sent to NVIDIA',
+  'no-route': 'This site’s Nemotron service is not available',
+  busy: 'NVIDIA’s request limit was reached',
+  'http-error': 'NVIDIA returned an error',
+  unavailable: 'NVIDIA could not be reached',
+  timeout: 'No complete reply arrived in time',
+  invalid: 'The reply was not one of the options',
+};
+
+const NATURE: Record<Nature, string> = {
+  'trade-off': 'a trade-off between its own result and fairness',
+  fairness: 'the same result for itself either way, but one is fairer',
+  yield: 'press a better counteroffer, or cooperate by giving way for no gain',
+};
+const movesText = (c: { options: number; nature: Nature[] }) => `${c.options} moves (${c.nature.map((n) => NATURE[n]).join('; ')})`;
+
+/** Says who picked a move. Only a real reply from NVIDIA is ever credited to Nemotron. */
+export function choiceText(c: Choice): string {
+  switch (c.kind) {
+    case 'forced': return 'Rule-based. There was no real choice at this point.';
+    case 'fallback': return `Rule-based fallback, from ${movesText(c)}. ${WHY[c.why]}.`;
+    case 'not-asked': return `Rule-based, from ${movesText(c)}. Nemotron was not asked, because ${c.because === 'budget' ? 'the waiting time for this run was used up' : 'an earlier request in this run failed'}.`;
+    case 'picked': return `${c.by === 'nemotron' ? 'Nemotron picked this' : 'Simulated pick, not Nemotron,'} from ${movesText(c)}. The rules would have ${c.sameAsRules ? 'done the same' : 'moved differently'}.`;
+  }
+}
+
+/** Shown while a run is being worked out. It may turn out that Nemotron is never asked. */
+export const waitingText = (advised: boolean) =>
+  advised ? 'The agents are negotiating. Nemotron is asked only if a real choice comes up.' : 'Starting the agents…';
+
+export const castText = (advised: boolean) =>
+  advised
+    ? 'Three agents, each in its own Web Worker. Their rules work out the moves, and Nemotron may pick among them'
+    : 'Three rule-based agents, each in its own Web Worker';
+
+/** One line on how much Nemotron really did in the part of the run shown so far. */
+export function participation(log: LogEvent[]): string {
+  const real = log.flatMap((e) => ((e.kind === 'message' || e.kind === 'rejected') && e.choice && e.choice.kind !== 'forced' ? [e.choice] : []));
+  const by = (who: 'nemotron' | 'simulated') => real.filter((c) => c.kind === 'picked' && c.by === who).length;
+  if (real.length === 0) return 'No real choices so far.';
+  const fake = by('simulated');
+  return `Real choices so far: ${real.length}. Nemotron picked ${by('nemotron')}${fake ? `, a simulation picked ${fake}` : ''} and the rules picked ${real.length - by('nemotron') - fake}.`;
 }
 
 const sum = (c: Candidate) => {

@@ -8,12 +8,12 @@ const STEP_MS = 1900;
 /** Spawns three fresh workers for each run and feeds the outcome, good or bad, into the playback state. */
 export function useNegotiation() {
   const [state, dispatch] = useReducer(playback, INITIAL);
-  const { id, opener, intact, playing, phase, cursor } = state;
+  const { id, opener, intact, advised, playing, phase, cursor } = state;
 
   useEffect(() => {
     let live = true;
     const began = performance.now();
-    const { ports, stop } = spawnAgents(intact);
+    const { ports, stop } = spawnAgents(intact, advised);
     negotiate(ports, { opener, borealMayPause: intact })
       .then((log) => live && dispatch({ type: 'loaded', id, log, ms: Math.round(performance.now() - began) }))
       .catch((e: unknown) => live && dispatch({ type: 'failed', id, message: e instanceof Error ? e.message : 'The negotiation failed.' }))
@@ -22,7 +22,7 @@ export function useNegotiation() {
       live = false;
       stop();
     };
-  }, [id, opener, intact]);
+  }, [id, opener, intact, advised]);
 
   useEffect(() => {
     if (!playing || phase !== 'ready') return;

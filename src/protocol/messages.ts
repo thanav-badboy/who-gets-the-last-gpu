@@ -2,10 +2,10 @@ import { AGENTS, SLOT_COUNT } from '../domain/types';
 import type { AgentId, Disclosure, PublicState, Schedule } from '../domain/types';
 
 export const REASONS = {
-  PROPOSE: ['BEST_FOR_ME'],
+  PROPOSE: ['BEST_FOR_ME', 'FAIRER_FOR_ALL'],
   COUNTER: ['FAIRER_AND_BETTER_FOR_ME'],
   ACCEPT: ['MY_BEST_RESULT'],
-  CONCEDE: ['NO_FAIRER_ALTERNATIVE'],
+  CONCEDE: ['NO_FAIRER_ALTERNATIVE', 'CHOOSES_TO_YIELD'],
   REJECT: ['SLOT_OFFLINE', 'PAST_RUN_CHANGED', 'OUTSIDE_WINDOW'],
 } as const;
 
@@ -14,10 +14,10 @@ export type RejectReason = (typeof REASONS.REJECT)[number];
 
 export type AgentMessage =
   | { type: 'DISCLOSE'; from: AgentId; needs: Disclosure }
-  | { type: 'PROPOSE'; from: AgentId; schedule: Schedule; reason: 'BEST_FOR_ME' }
+  | { type: 'PROPOSE'; from: AgentId; schedule: Schedule; reason: (typeof REASONS.PROPOSE)[number] }
   | { type: 'COUNTER'; from: AgentId; schedule: Schedule; reason: 'FAIRER_AND_BETTER_FOR_ME' }
   | { type: 'ACCEPT'; from: AgentId; reason: 'MY_BEST_RESULT' }
-  | { type: 'CONCEDE'; from: AgentId; reason: 'NO_FAIRER_ALTERNATIVE' }
+  | { type: 'CONCEDE'; from: AgentId; reason: (typeof REASONS.CONCEDE)[number] }
   | { type: 'REJECT'; from: AgentId; reason: RejectReason };
 
 /** What the coordinator sends to an agent. Public facts only. */
@@ -44,6 +44,12 @@ function exact(value: unknown, keys: string[], where: string): Bag {
 function int(v: unknown, lo: number, hi: number, where: string): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new GateError(`${where} must be a whole number from ${lo} to ${hi}`);
   return v;
+}
+
+function code<T extends string>(allowed: readonly T[], v: unknown): T {
+  const found = allowed.find((r) => r === v);
+  if (!found) throw new GateError('reason is not a permitted code');
+  return found;
 }
 
 function agentId(v: unknown, where: string): AgentId {
@@ -85,26 +91,21 @@ export function gate(raw: unknown): AgentMessage {
     case 'COUNTER': {
       const m = exact(raw, ['type', 'from', 'schedule', 'reason'], 'message');
       const base = { from: agentId(m.from, 'from'), schedule: schedule(m.schedule) };
-      if (m.reason !== REASONS[type][0]) throw new GateError('reason is not a permitted code');
       return type === 'PROPOSE'
-        ? { type, ...base, reason: REASONS.PROPOSE[0] }
-        : { type, ...base, reason: REASONS.COUNTER[0] };
+        ? { type, ...base, reason: code(REASONS.PROPOSE, m.reason) }
+        : { type, ...base, reason: code(REASONS.COUNTER, m.reason) };
     }
     case 'ACCEPT':
     case 'CONCEDE': {
       const m = exact(raw, ['type', 'from', 'reason'], 'message');
       const from = agentId(m.from, 'from');
-      if (m.reason !== REASONS[type][0]) throw new GateError('reason is not a permitted code');
       return type === 'ACCEPT'
-        ? { type, from, reason: REASONS.ACCEPT[0] }
-        : { type, from, reason: REASONS.CONCEDE[0] };
+        ? { type, from, reason: code(REASONS.ACCEPT, m.reason) }
+        : { type, from, reason: code(REASONS.CONCEDE, m.reason) };
     }
     case 'REJECT': {
       const m = exact(raw, ['type', 'from', 'reason'], 'message');
-      const from = agentId(m.from, 'from');
-      const reason = REASONS.REJECT.find((r) => r === m.reason);
-      if (!reason) throw new GateError('reason is not a permitted code');
-      return { type, from, reason };
+      return { type, from: agentId(m.from, 'from'), reason: code(REASONS.REJECT, m.reason) };
     }
     default:
       throw new GateError('message type is not permitted');

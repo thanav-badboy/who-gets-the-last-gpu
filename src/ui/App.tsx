@@ -6,7 +6,7 @@ import { Privacy, WhatIf } from './Extras';
 import { Sheet } from './Sheet';
 import { Fairness, Transcript } from './Talks';
 import { atEnd } from './playback';
-import { NAME, headline } from './text';
+import { NAME, headline, waitingText } from './text';
 import { useNegotiation } from './useNegotiation';
 import { failedView, idleView, viewOf } from './view';
 
@@ -15,7 +15,7 @@ const BASELINE = deriveBaseline().result;
 export function App() {
   const [run, dispatch] = useNegotiation();
   const top = useRef<HTMLDivElement>(null);
-  const { phase, log, cursor, playing, intact, opener } = run;
+  const { phase, log, cursor, playing, intact, advised, opener } = run;
   const done = atEnd(run);
   const ready = phase === 'ready';
 
@@ -25,7 +25,7 @@ export function App() {
     [phase, shown],
   );
   const event = shown.at(-1);
-  const line = phase === 'failed' ? `The run failed. ${run.error}` : event ? headline(event) : 'Starting the agents…';
+  const line = phase === 'failed' ? `The run failed. ${run.error}` : event ? headline(event) : waitingText(advised);
 
   const press = () => {
     if (playing) dispatch({ type: 'pause' });
@@ -40,7 +40,7 @@ export function App() {
           <h1>Who gets the last GPU?</h1>
           <p>Three research groups share one GPU for six hours. When an hour disappears, their agents renegotiate without showing each other their private notes.</p>
         </div>
-        <p className="sim">Simulation with rule-based agents. No real GPU, no AI model.</p>
+        <p className="sim">{advised ? 'Simulation. No real GPU. Nemotron may pick moves, never the result.' : 'Simulation with rule-based agents. No real GPU, no AI model in use.'}</p>
       </header>
       <main>
         <div className="stage" ref={top}>
@@ -72,16 +72,23 @@ export function App() {
             ))}
             <p>The conversation changes. The outcome should not.</p>
           </fieldset>
+          <fieldset className="opener">
+            <legend>Who picks the moves</legend>
+            {[false, true].map((on) => (
+              <label key={String(on)}><input type="radio" name="advised" checked={advised === on} onChange={() => dispatch({ type: 'start', advised: on, play: false })} /><span>{on ? 'Nemotron' : 'Rules'}</span></label>
+            ))}
+            <p>Nemotron, an NVIDIA model, picks only where an agent has a real choice between legal moves. If it fails, the rules take over.</p>
+          </fieldset>
         </div>
         <div className="pair">
-          <Transcript log={shown} ms={run.ms} failed={phase === 'failed'} />
+          <Transcript log={shown} ms={run.ms} failed={phase === 'failed'} advised={advised} />
           <Fairness offer={view.offer?.score ?? null} decision={view.decision} official={!intact} stage={view.stage} />
         </div>
         <Bench />
         <WhatIf validated={view.stage === 'settled'} onRun={() => { dispatch({ type: 'start', intact: true, play: true }); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />
         <Privacy />
       </main>
-      <footer>HackOrbit’27, PS05. Three simulated rule-based agents, six slots, no external services.</footer>
+      <footer>HackOrbit’27, PS05. Three simulated agents, six slots, no real GPU.</footer>
     </>
   );
 }

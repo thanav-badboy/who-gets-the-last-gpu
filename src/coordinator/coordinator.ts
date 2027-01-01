@@ -1,3 +1,4 @@
+import type { Choice } from '../agents/advisor';
 import { LEDGER, OFFLINE_SLOT, ORIGINAL_DISCLOSURES } from '../domain/scenario';
 import { AGENTS } from '../domain/types';
 import type { AgentId, Disclosures, PublicState, Schedule } from '../domain/types';
@@ -10,6 +11,8 @@ import type { Report } from '../validator/validator';
 
 export interface AgentPort {
   request(request: AgentRequest): Promise<unknown>;
+  /** Who picked the last move, when something other than the agent's own rules was consulted. */
+  lastChoice?(): Choice | null;
 }
 
 export type LogEvent =
@@ -18,8 +21,9 @@ export type LogEvent =
   | { kind: 'slot-offline' }
   /** Narration for the audience. Agents never receive the log, so the other two do not learn this. */
   | { kind: 'boreal-rule'; mayPause: boolean }
-  | { kind: 'message'; message: AgentMessage; offer: Candidate | null }
-  | { kind: 'rejected'; from: AgentId; why: string }
+  /** `choice` is a label for the audience. Nothing below reads it. */
+  | { kind: 'message'; message: AgentMessage; offer: Candidate | null; choice?: Choice }
+  | { kind: 'rejected'; from: AgentId; why: string; choice?: Choice }
   | { kind: 'round-limit'; turns: number }
   /** The engine puts its own schedule forward, and why it had to. */
   | { kind: 'challenge'; offer: Candidate; because: 'no-agreement' | 'less-fair' | 'infeasible' }
@@ -65,7 +69,14 @@ export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunO
     { kind: 'slot-offline' },
     { kind: 'boreal-rule', mayPause: borealMayPause },
   ];
-  const refuse = (from: AgentId, why: string) => log.push({ kind: 'rejected', from, why });
+  const record = (message: AgentMessage, offer: Candidate | null) => {
+    const choice = ports[message.from].lastChoice?.();
+    log.push({ kind: 'message', message, offer, ...(choice && { choice }) });
+  };
+  const refuse = (from: AgentId, why: string) => {
+    const choice = ports[from].lastChoice?.();
+    log.push({ kind: 'rejected', from, why, ...(choice && { choice }) });
+  };
 
   const ask = async (agent: AgentId, request: AgentRequest): Promise<AgentMessage> => {
     // Checked again on arrival: a compromised agent could skip its own gate.
@@ -84,7 +95,7 @@ export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunO
       throw new Error(`The needs stated by ${agent} contradict a slot it has already run.`);
     }
     disclosures[agent] = message.needs;
-    log.push({ kind: 'message', message, offer: null });
+    record(message, null);
   }
   const state: PublicState = { committed, offline: [OFFLINE_SLOT], ledger: LEDGER, disclosures };
 
@@ -121,7 +132,7 @@ export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunO
         standing = { offer, author: agent, previous: standing };
         quiet = 1;
         consent = new Set([agent]); // making an offer is agreeing to it; everyone else starts again
-        log.push({ kind: 'message', message, offer });
+        record(message, offer);
       }
     } else if (message.type === 'DISCLOSE' || !standing) {
       refuse(agent, 'That message is not allowed at this point.');
@@ -134,8 +145,8 @@ export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunO
         consent.delete(agent);
         quiet++;
       } else {
-        log.push({ kind: 'message', message, offer: null });
-        refuse(standing.author, 'Its offer cannot be scheduled and is struck out.');
+        record(message, null);
+        log.push({ kind: 'rejected', from: standing.author, why: 'Its offer cannot be scheduled and is struck out.' });
         struck.add(standing.offer.schedule.join());
         standing = standing.previous;
         quiet = 0;
@@ -144,7 +155,7 @@ export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunO
     } else {
       quiet++;
       consent.add(agent);
-      log.push({ kind: 'message', message, offer: null });
+      record(message, null);
     }
   }
   if (quiet < order.length) log.push({ kind: 'round-limit', turns: turn });
@@ -166,7 +177,7 @@ export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunO
     for (const agent of order) {
       try {
         const message = await ask(agent, { type: 'TURN', state, standing: result.schedule });
-        if (message.type === 'ACCEPT' || message.type === 'CONCEDE') log.push({ kind: 'message', message, offer: null });
+        if (message.type === 'ACCEPT' || message.type === 'CONCEDE') record(message, null);
         else refuse(agent, 'The engine’s schedule is final, so this reply has no effect.');
       } catch (error) {
         if (!(error instanceof GateError)) throw error;

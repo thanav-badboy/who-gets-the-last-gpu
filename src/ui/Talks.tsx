@@ -3,9 +3,9 @@ import type { LogEvent } from '../coordinator/coordinator';
 import type { Decision } from '../engine/engine';
 import type { Score } from '../domain/types';
 import type { Stage } from './view';
-import { NAME, PRIORITIES, explain, headline, held, scoreText } from './text';
+import { NAME, PRIORITIES, castText, choiceText, explain, headline, held, participation, scoreText } from './text';
 
-export function Transcript({ log, ms, failed }: { log: LogEvent[]; ms: number; failed: boolean }) {
+export function Transcript({ log, ms, failed, advised = false }: { log: LogEvent[]; ms: number; failed: boolean; advised?: boolean }) {
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -14,7 +14,8 @@ export function Transcript({ log, ms, failed }: { log: LogEvent[]; ms: number; f
   return (
     <section className="panel" aria-labelledby="talks">
       <h2 id="talks">Negotiation</h2>
-      <p className="sub">Three rule-based agents, each in its own Web Worker{ms > 0 ? `, finished in ${ms} ms. Playback is slowed so you can follow it.` : '.'}</p>
+      <p className="sub">{castText(advised)}{ms > 0 ? `. Finished in ${ms} ms. Playback is slowed so you can follow it.` : '.'}</p>
+      {advised && lines.length > 0 && <p className="sub">{participation(log)}</p>}
       {lines.length === 0 && <p className="empty">{failed ? 'The run failed, so there is nothing to show.' : 'Talks begin once slot 4 goes offline.'}</p>}
       <ol className="talk" ref={list} tabIndex={0} aria-label="Negotiation messages">
         {lines.map((e, i) => {
@@ -26,6 +27,7 @@ export function Transcript({ log, ms, failed }: { log: LogEvent[]; ms: number; f
                 <p>{headline(e)}</p>
                 {e.kind === 'boreal-rule' && !e.mayPause && <p className="offer">You are told this. Atlas and Cobalt only see Boreal’s new requirement.</p>}
                 {offer && <p className="offer">Atlas {held(offer.schedule, 'atlas')}, Boreal {held(offer.schedule, 'boreal')}, Cobalt {held(offer.schedule, 'cobalt')}. Score ({scoreText(offer.score)}).</p>}
+                {(e.kind === 'message' || e.kind === 'rejected') && e.choice && <p className="offer">{choiceText(e.choice)}</p>}
                 {e.kind === 'message' && (
                   <details><summary>Exact message from {NAME[e.message.from]}</summary><pre>{JSON.stringify(e.message, null, 1)}</pre></details>
                 )}
