@@ -1,0 +1,22 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secrets and environment files
+.env*
+*.local
+*.pem
+*.key
+
+# Vercel project link and tokens
+.vercel/
+
+# Local-only files
+.claude/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
