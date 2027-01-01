@@ -6,14 +6,19 @@ export const REASONS = {
   COUNTER: ['FAIRER_AND_BETTER_FOR_ME'],
   ACCEPT: ['MY_BEST_RESULT'],
   CONCEDE: ['NO_FAIRER_ALTERNATIVE'],
+  REJECT: ['SLOT_OFFLINE', 'PAST_RUN_CHANGED', 'OUTSIDE_WINDOW'],
 } as const;
+
+/** Why an agent says an offer cannot happen. The coordinator checks the objection before acting on it. */
+export type RejectReason = (typeof REASONS.REJECT)[number];
 
 export type AgentMessage =
   | { type: 'DISCLOSE'; from: AgentId; needs: Disclosure }
   | { type: 'PROPOSE'; from: AgentId; schedule: Schedule; reason: 'BEST_FOR_ME' }
   | { type: 'COUNTER'; from: AgentId; schedule: Schedule; reason: 'FAIRER_AND_BETTER_FOR_ME' }
   | { type: 'ACCEPT'; from: AgentId; reason: 'MY_BEST_RESULT' }
-  | { type: 'CONCEDE'; from: AgentId; reason: 'NO_FAIRER_ALTERNATIVE' };
+  | { type: 'CONCEDE'; from: AgentId; reason: 'NO_FAIRER_ALTERNATIVE' }
+  | { type: 'REJECT'; from: AgentId; reason: RejectReason };
 
 /** What the coordinator sends to an agent. Public facts only. */
 export type AgentRequest =
@@ -63,12 +68,13 @@ export function gate(raw: unknown): AgentMessage {
       const m = exact(raw, ['type', 'from', 'needs'], 'message');
       const n = exact(m.needs, ['windowStart', 'windowEnd', 'slotsForLimited', 'slotsForFull', 'fullNeedsConsecutive'], 'needs');
       if (typeof n.fullNeedsConsecutive !== 'boolean') throw new GateError('fullNeedsConsecutive must be true or false');
+      const windowStart = int(n.windowStart, 1, SLOT_COUNT, 'windowStart');
       return {
         type,
         from: agentId(m.from, 'from'),
         needs: {
-          windowStart: int(n.windowStart, 1, SLOT_COUNT, 'windowStart'),
-          windowEnd: int(n.windowEnd, 1, SLOT_COUNT, 'windowEnd'),
+          windowStart,
+          windowEnd: int(n.windowEnd, windowStart, SLOT_COUNT, 'windowEnd'),
           slotsForLimited: int(n.slotsForLimited, 1, SLOT_COUNT, 'slotsForLimited'),
           slotsForFull: int(n.slotsForFull, 1, SLOT_COUNT, 'slotsForFull'),
           fullNeedsConsecutive: n.fullNeedsConsecutive,
@@ -92,6 +98,13 @@ export function gate(raw: unknown): AgentMessage {
       return type === 'ACCEPT'
         ? { type, from, reason: REASONS.ACCEPT[0] }
         : { type, from, reason: REASONS.CONCEDE[0] };
+    }
+    case 'REJECT': {
+      const m = exact(raw, ['type', 'from', 'reason'], 'message');
+      const from = agentId(m.from, 'from');
+      const reason = REASONS.REJECT.find((r) => r === m.reason);
+      if (!reason) throw new GateError('reason is not a permitted code');
+      return { type, from, reason };
     }
     default:
       throw new GateError('message type is not permitted');

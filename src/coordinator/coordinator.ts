@@ -16,11 +16,16 @@ export type LogEvent =
   | { kind: 'baseline'; result: Candidate; report: Report }
   | { kind: 'slot-used' }
   | { kind: 'slot-offline' }
+  /** Narration for the audience. Agents never receive the log, so the other two do not learn this. */
+  | { kind: 'boreal-rule'; mayPause: boolean }
   | { kind: 'message'; message: AgentMessage; offer: Candidate | null }
   | { kind: 'rejected'; from: AgentId; why: string }
-  | { kind: 'challenge'; offer: Candidate }
-  | { kind: 'settled'; result: Candidate; decision: Decision }
-  | { kind: 'validated'; report: Report };
+  | { kind: 'round-limit'; turns: number }
+  /** The engine puts its own schedule forward, and why it had to. */
+  | { kind: 'challenge'; offer: Candidate; because: 'no-agreement' | 'less-fair' | 'infeasible' }
+  /** Talks are over. This is a candidate result only: nothing is final until `validated` passes. */
+  | { kind: 'settled'; result: Candidate; decision: Decision; /** 'agents' only if all three validly agreed. */ by: 'agents' | 'engine' }
+  | { kind: 'validated'; result: Candidate; report: Report };
 
 export interface RunOptions {
   /** Which agent speaks first. The others follow in fixed rotation. */
@@ -29,26 +34,38 @@ export interface RunOptions {
   borealMayPause?: boolean;
 }
 
+/** Ordinary talks need three to five turns. This stops agents that never agree. */
+export const MAX_TURNS = 24;
+
 export const toBookings = (schedule: Schedule) =>
   schedule.flatMap((agent, i) => (agent ? [{ slot: i + 1, agent }] : []));
+
+/** The original plan, derived from the original rules and checked before anyone sees it. */
+export function deriveBaseline(): { result: Candidate; report: Report } {
+  const result = decide({ committed: [], offline: [], ledger: LEDGER, disclosures: ORIGINAL_DISCLOSURES }).winner;
+  const report = validate(
+    { bookings: toBookings(result.schedule), claims: result.levels },
+    { afterFailure: false, borealMayPause: true },
+  );
+  if (!report.valid) throw new Error('The derived baseline failed validation.');
+  return { result, report };
+}
+
+/** An offer on the table, and the one it replaced in case it has to be struck out. */
+interface Tabled { offer: Candidate; author: AgentId; previous: Tabled | null }
 
 /** Runs one complete negotiation and returns its append-only log. */
 export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunOptions = {}): Promise<LogEvent[]> {
   const { opener = 'atlas', borealMayPause = false } = options;
-  const log: LogEvent[] = [];
   const start = AGENTS.indexOf(opener);
   const order = AGENTS.map((_, i) => AGENTS[(start + i) % AGENTS.length]!);
-
-  const original = decide({ committed: [], offline: [], ledger: LEDGER, disclosures: ORIGINAL_DISCLOSURES }).winner;
-  log.push({
-    kind: 'baseline',
-    result: original,
-    report: validate(
-      { bookings: toBookings(original.schedule), claims: original.levels },
-      { afterFailure: false, borealMayPause: true },
-    ),
-  });
-  log.push({ kind: 'slot-used' }, { kind: 'slot-offline' });
+  const log: LogEvent[] = [
+    { kind: 'baseline', ...deriveBaseline() },
+    { kind: 'slot-used' },
+    { kind: 'slot-offline' },
+    { kind: 'boreal-rule', mayPause: borealMayPause },
+  ];
+  const refuse = (from: AgentId, why: string) => log.push({ kind: 'rejected', from, why });
 
   const ask = async (agent: AgentId, request: AgentRequest): Promise<AgentMessage> => {
     // Checked again on arrival: a compromised agent could skip its own gate.
@@ -57,73 +74,112 @@ export async function negotiate(ports: Record<AgentId, AgentPort>, options: RunO
     return message;
   };
 
+  const committed: PublicState['committed'] = [{ slot: 1, agent: 'atlas' }];
   const disclosures = {} as Disclosures;
   for (const agent of order) {
     const message = await ask(agent, { type: 'ANNOUNCE', offline: [OFFLINE_SLOT] });
     if (message.type !== 'DISCLOSE') throw new Error(`${agent} did not disclose its needs`);
+    const { windowStart, windowEnd } = message.needs;
+    if (committed.some((c) => c.agent === agent && (c.slot < windowStart || c.slot > windowEnd))) {
+      throw new Error(`The needs stated by ${agent} contradict a slot it has already run.`);
+    }
     disclosures[agent] = message.needs;
     log.push({ kind: 'message', message, offer: null });
   }
+  const state: PublicState = { committed, offline: [OFFLINE_SLOT], ledger: LEDGER, disclosures };
 
-  const state: PublicState = {
-    committed: [{ slot: 1, agent: 'atlas' }],
-    offline: [OFFLINE_SLOT],
-    ledger: LEDGER,
-    disclosures,
-  };
-  const decision = decide(state);
-
-  let standing: Candidate | null = null;
-  let settledVoices = 0;
-  // Each new standing offer scores strictly fairer than the last, so this loop always ends.
-  for (let turn = 0; ; turn++) {
-    if (settledVoices >= order.length) {
-      if (standing && compareScores(standing.score, decision.winner.score) === 0) break;
-      // Agents stopped short of the optimum: the engine reopens the floor with a fairer schedule.
-      standing = decision.winner;
-      settledVoices = 0;
-      log.push({ kind: 'challenge', offer: standing });
-    }
+  // --- Talks. The agents judge offers themselves; the engine's search is not consulted here. ---
+  let standing = null as Tabled | null;
+  const struck = new Set<string>();
+  let quiet = 0; // turns in a row without a new offer, whether valid or refused. Only ends the talks.
+  let consent = new Set<AgentId>(); // who has validly agreed to the offer now on the table
+  let turn = 0;
+  for (; turn < MAX_TURNS && quiet < order.length; turn++) {
     const agent = order[turn % order.length]!;
     let message: AgentMessage;
     try {
-      message = await ask(agent, { type: 'TURN', state, standing: standing?.schedule ?? null });
+      message = await ask(agent, { type: 'TURN', state, standing: standing?.offer.schedule ?? null });
     } catch (error) {
       if (!(error instanceof GateError)) throw error;
-      log.push({ kind: 'rejected', from: agent, why: error.message });
-      settledVoices++;
+      refuse(agent, error.message);
+      consent.delete(agent);
+      quiet++;
       continue;
     }
 
     if (message.type === 'PROPOSE' || message.type === 'COUNTER') {
-      let problem: string | null = null;
-      if (!isFeasible(message.schedule, state)) problem = 'The offer breaks a scheduling constraint.';
-      const offer = problem ? null : assess(message.schedule, state);
-      if (offer && standing && compareScores(offer.score, standing.score) <= 0) problem = 'The offer is not fairer than the one on the table.';
-      if (!offer || problem) {
-        log.push({ kind: 'rejected', from: agent, why: problem! });
-        settledVoices++;
-        continue;
+      const offer = assess(message.schedule, state);
+      if (struck.has(message.schedule.join())) {
+        refuse(agent, 'That offer was already struck out.');
+        consent.delete(agent);
+        quiet++;
+      } else if (standing && compareScores(offer.score, standing.offer.score) <= 0) {
+        refuse(agent, 'The offer is not fairer than the one on the table.');
+        consent.delete(agent);
+        quiet++;
+      } else {
+        standing = { offer, author: agent, previous: standing };
+        quiet = 1;
+        consent = new Set([agent]); // making an offer is agreeing to it; everyone else starts again
+        log.push({ kind: 'message', message, offer });
       }
-      standing = offer;
-      settledVoices = 1; // the author already agrees with its own offer
-      log.push({ kind: 'message', message, offer });
     } else if (message.type === 'DISCLOSE' || !standing) {
-      log.push({ kind: 'rejected', from: agent, why: 'That message is not allowed at this point.' });
-      settledVoices++;
+      refuse(agent, 'That message is not allowed at this point.');
+      consent.delete(agent);
+      quiet++;
+    } else if (message.type === 'REJECT') {
+      // An objection must be true, otherwise one agent could veto everything.
+      if (isFeasible(standing.offer.schedule, state)) {
+        refuse(agent, 'Its objection does not hold: the offer is feasible.');
+        consent.delete(agent);
+        quiet++;
+      } else {
+        log.push({ kind: 'message', message, offer: null });
+        refuse(standing.author, 'Its offer cannot be scheduled and is struck out.');
+        struck.add(standing.offer.schedule.join());
+        standing = standing.previous;
+        quiet = 0;
+        consent = new Set();
+      }
     } else {
-      settledVoices++;
+      quiet++;
+      consent.add(agent);
       log.push({ kind: 'message', message, offer: null });
     }
   }
+  if (quiet < order.length) log.push({ kind: 'round-limit', turns: turn });
 
-  log.push({ kind: 'settled', result: standing, decision });
-  log.push({
-    kind: 'validated',
-    report: validate(
-      { bookings: toBookings(standing.schedule), claims: standing.levels },
-      { afterFailure: true, borealMayPause },
-    ),
-  });
+  // --- Authority. Only now does the engine search, to confirm or overrule what the agents agreed. ---
+  const decision = decide(state);
+  const agreed = standing && consent.size === order.length ? standing.offer : null;
+  const because = !agreed ? 'no-agreement'
+    : !isFeasible(agreed.schedule, state) ? 'infeasible'
+    : compareScores(agreed.score, decision.winner.score) < 0 ? 'less-fair'
+    : null;
+  let result = decision.winner;
+  let by: 'agents' | 'engine' = 'engine';
+  if (agreed && !because) {
+    result = agreed;
+    by = 'agents';
+  } else if (because) {
+    log.push({ kind: 'challenge', offer: result, because });
+    for (const agent of order) {
+      try {
+        const message = await ask(agent, { type: 'TURN', state, standing: result.schedule });
+        if (message.type === 'ACCEPT' || message.type === 'CONCEDE') log.push({ kind: 'message', message, offer: null });
+        else refuse(agent, 'The engine’s schedule is final, so this reply has no effect.');
+      } catch (error) {
+        if (!(error instanceof GateError)) throw error;
+        refuse(agent, error.message);
+      }
+    }
+  }
+
+  log.push({ kind: 'settled', result, decision, by });
+  const report = validate(
+    { bookings: toBookings(result.schedule), claims: result.levels },
+    { afterFailure: true, borealMayPause },
+  );
+  log.push({ kind: 'validated', result, report });
   return log;
 }

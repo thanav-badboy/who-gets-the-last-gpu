@@ -1,28 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer } from 'react';
 import { spawnAgents } from '../agents/spawn';
 import { negotiate } from '../coordinator/coordinator';
-import type { LogEvent } from '../coordinator/coordinator';
-import type { AgentId } from '../domain/types';
+import { INITIAL, playback } from './playback';
 
-export interface Run { log: LogEvent[]; ms: number }
+const STEP_MS = 1900;
 
-/** Spawns three fresh workers and runs a real negotiation each time the settings or `attempt` change. */
-export function useNegotiation(opener: AgentId, intact: boolean, attempt: number) {
-  const [run, setRun] = useState<Run | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** Spawns three fresh workers for each run and feeds the outcome, good or bad, into the playback state. */
+export function useNegotiation() {
+  const [state, dispatch] = useReducer(playback, INITIAL);
+  const { id, opener, intact, playing, phase, cursor } = state;
+
   useEffect(() => {
     let live = true;
-    setError(null);
     const began = performance.now();
     const { ports, stop } = spawnAgents(intact);
     negotiate(ports, { opener, borealMayPause: intact })
-      .then((log) => live && setRun({ log, ms: Math.round(performance.now() - began) }))
-      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : 'The negotiation failed.'))
+      .then((log) => live && dispatch({ type: 'loaded', id, log, ms: Math.round(performance.now() - began) }))
+      .catch((e: unknown) => live && dispatch({ type: 'failed', id, message: e instanceof Error ? e.message : 'The negotiation failed.' }))
       .finally(stop);
     return () => {
       live = false;
       stop();
     };
-  }, [opener, intact, attempt]);
-  return { run, error };
+  }, [id, opener, intact]);
+
+  useEffect(() => {
+    if (!playing || phase !== 'ready') return;
+    const timer = setTimeout(() => dispatch({ type: 'tick' }), STEP_MS);
+    return () => clearTimeout(timer);
+  }, [playing, phase, cursor]);
+
+  return [state, dispatch] as const;
 }

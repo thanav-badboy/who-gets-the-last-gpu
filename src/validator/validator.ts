@@ -95,16 +95,25 @@ export function validate(submission: Submission, conditions: Conditions): Report
   const add = (id: CheckId, label: string, problem: string | null, ok: string) =>
     checks.push({ id, label, status: problem ? 'fail' : 'pass', detail: problem ?? ok });
 
+  const readable =
+    typeof submission === 'object' && submission !== null && Array.isArray(submission.bookings) &&
+    submission.bookings.every((b) => typeof b === 'object' && b !== null) &&
+    typeof submission.claims === 'object' && submission.claims !== null;
+  if (!readable) {
+    add('shape', 'Six slots, three known agents', 'The submission is not a list of bookings with stated results.', '');
+    return { valid: false, checks, searched: 0 };
+  }
+
   const { bookings, claims } = submission;
   const malformed = bookings.find(
     (b) => !Number.isInteger(b.slot) || b.slot < 1 || b.slot > 6 || !NAMES.includes(b.agent),
   );
-  const badClaim = NAMES.find((n) => !WORD.includes(claims[n] ?? ''));
+  const badClaim = NAMES.find((n) => !WORD.includes(claims[n] ?? '')) ?? Object.keys(claims).find((n) => !NAMES.includes(n));
   add(
     'shape', 'Six slots, three known agents',
     malformed
       ? `Unrecognised booking: slot ${malformed.slot}, ${malformed.agent}.`
-      : badClaim ? `No valid result stated for ${badClaim}.` : null,
+      : badClaim ? `The result stated for ${badClaim} is missing or not recognised.` : null,
     'Every booking names a real slot and agent.',
   );
   if (malformed || badClaim) return { valid: false, checks, searched: 0 };

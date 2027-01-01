@@ -36,7 +36,7 @@ export function Track({ schedule, offline, tentative, ran, small, label }: Props
       {segments(schedule, tentative && ran).map((s) => (
         <div key={`${s.agent}${s.start}-${s.length}`} className={`block ${s.agent}${ran && s.start === 1 && s.length === 1 ? ' ran' : ''}`} style={{ gridColumn: `${s.start} / span ${s.length}` }}>
           <b>{NAME[s.agent]}</b>
-          {!small && <span>{ran && s.start === 1 && s.length === 1 ? 'Hour 1, already run' : s.length === 1 ? `Hour ${s.start}` : `Hours ${s.start}–${s.start + s.length - 1}`}</span>}
+          {!small && <span>{ran && s.start === 1 && s.length === 1 ? 'Hour 1, done' : s.length === 1 ? `Hour ${s.start}` : `Hours ${s.start}–${s.start + s.length - 1}`}</span>}
         </div>
       ))}
     </div>

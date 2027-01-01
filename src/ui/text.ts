@@ -4,6 +4,7 @@ import { AGENTS } from '../domain/types';
 import type { AgentId, Disclosure, Level, Schedule, Score } from '../domain/types';
 import { slotsOf } from '../engine/engine';
 import type { Candidate, Decision } from '../engine/engine';
+import type { RejectReason } from '../protocol/messages';
 
 export const NAME: Record<AgentId, string> = { atlas: 'Atlas', boreal: 'Boreal', cobalt: 'Cobalt' };
 export const LEVEL: Record<Level, string> = { none: 'No result', limited: 'Limited', full: 'Full' };
@@ -21,18 +22,34 @@ export const held = (s: Schedule, a: AgentId) => slotList(slotsOf(s, a));
 export const scoreText = (s: Score) => s.join(', ');
 
 export function ruleText(n: Disclosure): string {
-  return `1 slot limited, ${n.slotsForFull} ${n.fullNeedsConsecutive ? 'consecutive' : 'of any'} full`;
+  return `1 slot limited, ${n.fullNeedsConsecutive ? `${n.slotsForFull} consecutive` : `any ${n.slotsForFull}`} full`;
 }
+
+const OBJECTION: Record<RejectReason, string> = {
+  SLOT_OFFLINE: 'it books the offline slot',
+  PAST_RUN_CHANGED: 'it changes an hour that has already run',
+  OUTSIDE_WINDOW: 'it books an agent outside its usable slots',
+};
+
+export const levelsText = (c: Candidate) => AGENTS.map((a) => `${NAME[a]} ${LEVEL[c.levels[a]].toLowerCase()}`).join(', ');
 
 export function headline(e: LogEvent): string {
   switch (e.kind) {
     case 'baseline': return 'The original plan gives all three groups a full result.';
     case 'slot-used': return 'Slot 1 runs for Atlas. That hour is spent and cannot be reassigned.';
     case 'slot-offline': return 'Slot 4 goes offline. The plan no longer works.';
-    case 'rejected': return `${NAME[e.from]} sent a message that was refused. ${e.why}`;
-    case 'challenge': return 'The engine reopens talks with a fairer schedule.';
-    case 'settled': return `Settled, with nothing fairer on offer. ${AGENTS.map((a) => `${NAME[a]}: ${LEVEL[e.result.levels[a]].toLowerCase()}`).join(', ')}.`;
-    case 'validated': return e.report.valid ? 'The independent validator confirms the result.' : 'The independent validator rejects this result.';
+    case 'boreal-rule': return e.mayPause
+      ? 'What-if: Boreal’s checkpoint survives, so it can still pause and resume across any two slots.'
+      : 'Boreal’s checkpoint is corrupted before slot 2. It could pause and resume. Now a full run needs two consecutive slots.';
+    case 'rejected': return `${NAME[e.from]} was refused. ${e.why}`;
+    case 'round-limit': return `Talks stop at the limit of ${e.turns} turns without agreement.`;
+    case 'challenge': return {
+      'no-agreement': 'The three agents did not all agree, so the engine decides.',
+      'less-fair': 'The agents agreed on a less fair schedule, so the engine overrules them.',
+      infeasible: 'The agents agreed on a schedule that cannot run, so the engine overrules them.',
+    }[e.because];
+    case 'settled': return `${e.by === 'agents' ? 'All three agents agree or concede, and the engine finds nothing fairer.' : 'The engine’s schedule stands.'} Next, the validator checks it.`;
+    case 'validated': return e.report.valid ? `Validated and settled: ${levelsText(e.result)}.` : 'The independent validator rejects this result. Nothing is settled.';
     case 'message': {
       const m = e.message;
       const who = NAME[m.from];
@@ -40,6 +57,7 @@ export function headline(e: LogEvent): string {
       if (m.type === 'PROPOSE') return `${who} opens by asking for ${held(m.schedule, m.from)}.`;
       if (m.type === 'COUNTER') return `${who} counters: ${held(m.schedule, m.from)} for itself, and a fairer score.`;
       if (m.type === 'ACCEPT') return `${who} accepts. This is the best result it can get.`;
+      if (m.type === 'REJECT') return `${who} rejects the offer: ${OBJECTION[m.reason]}.`;
       return `${who} concedes. It has no fairer alternative to offer.`;
     }
   }

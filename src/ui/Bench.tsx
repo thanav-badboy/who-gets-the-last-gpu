@@ -10,7 +10,7 @@ interface Draft { cells: AgentId[][]; claims: Claims }
 const A = 'atlas', B = 'boreal', C = 'cobalt';
 const claims = (atlas: Level, boreal: Level, cobalt: Level): Claims => ({ atlas, boreal, cobalt });
 const PRESETS: { name: string; draft: Draft }[] = [
-  { name: 'The settled allocation', draft: { cells: [[A], [B], [B], [], [C], [C]], claims: claims('limited', 'full', 'full') } },
+  { name: 'The correct allocation', draft: { cells: [[A], [B], [B], [], [C], [C]], claims: claims('limited', 'full', 'full') } },
   { name: 'Call Atlas full', draft: { cells: [[A], [B], [B], [], [C], [C]], claims: claims('full', 'full', 'full') } },
   { name: 'Replay the original plan', draft: { cells: [[A], [A], [B], [B], [C], [C]], claims: claims('full', 'full', 'full') } },
   { name: 'Split Boreal’s run', draft: { cells: [[A], [A], [B], [], [B], [C]], claims: claims('full', 'full', 'limited') } },
@@ -38,7 +38,7 @@ export function Bench() {
     <section className="bench" aria-labelledby="bench">
       <div className="intro">
         <h2 id="bench">Try to get a bad schedule past the validator</h2>
-        <p>The validator shares no code with the engine and keeps its own copy of the rules. Load a tampered schedule, or select any slot to change who holds it.</p>
+        <p>The validator shares no code with the engine and keeps its own copy of the rules. Load a tampered schedule, or select any slot to change who holds it. This section always uses the PS05 rules, whichever scenario is playing above.</p>
       </div>
       <div className="presets" role="group" aria-label="Schedules to submit">
         {PRESETS.map((p) => <button key={p.name} aria-pressed={same(p.draft)} onClick={() => setDraft(p.draft)}>{p.name}</button>)}
