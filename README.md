@@ -2,6 +2,10 @@
 
 HackOrbit'27, PS05. Three rule-based agents share one **simulated** GPU for six one-hour slots. After slot 1, slot 4 goes offline and Boreal's checkpoint is corrupted. The agents renegotiate what is left without showing each other their private notes.
 
+**Live demo:** https://who-gets-the-last-gpu.vercel.app
+
+![The final result: Atlas keeps slot 1, Boreal gets slots 2 and 3, slot 4 is offline and Cobalt gets slots 5 and 6, with the negotiation messages beside the timeline](docs/screenshot.png)
+
 No real GPU is provisioned, no workload runs, and no API key or external service is needed. By default the agents follow fixed rules and **no AI model is used**. An optional mode lets NVIDIA Nemotron pick between an agent's legal moves. It never decides the allocation, and it has so far been tested only with simulated replies.
 
 ## Outcome
@@ -67,7 +71,7 @@ Atlas worker    Boreal worker    Cobalt worker     each checks offers itself
 
 **Two disruptions.** Slot 4 goes offline. Boreal could originally pause and resume, so any two of its slots gave a full result. After the corruption, it needs two consecutive slots.
 
-**Negotiation.** Each agent rejects offers that cannot happen, using its own check, and otherwise accepts, concedes or counters. A counteroffer must be better for its author and fairer by the public score. An objection only counts if it is true. Messages are computed when you run them, and changing who speaks first changes the conversation.
+**Negotiation.** Each agent rejects offers that cannot happen, using its own check, and otherwise accepts, concedes or counters. A counteroffer must be better for its author and fairer by the public score. An objection only counts if it is true. The whole conversation is computed by the agents when the page loads, and again whenever you change a setting, start the what-if or press **Run again**. **Run the failure** plays back that finished conversation at a readable speed. Changing who speaks first changes the conversation.
 
 **How independent the agents are.** Each agent runs separately, holds its own constraints and checks offers with its own code. Their bargaining is not meaningfully different: all three ask for the best result their own slots allow, then use the same helper to find the fairest way to share the rest. That helper is a small exhaustive search. One generic agent given the same public constraints would bargain almost identically. Boreal's checkpoint is the only private fact that affects a decision.
 
@@ -85,7 +89,7 @@ Atlas worker    Boreal worker    Cobalt worker     each checks offers itself
 
 ## Optional Nemotron mode
 
-It is off unless the server sets both variables:
+It is off by default. The page offers it only if both variables were set when the site was built, and the server needs the same two when it runs. Only a yes or no reaches the browser, never the values:
 
 | Variable | Value |
 |---|---|
@@ -98,7 +102,7 @@ It is off unless the server sets both variables:
 - **Fairness only:** the agent gets the same result either way, but one offer is fairer. Boreal has this when it opens the what-if, where its rule-based move is the less fair one. It is not a trade-off.
 - **Giving way:** press a better and fairer counteroffer, or cooperate by accepting the current offer. Giving way gains the agent nothing.
 
- Nemotron returns the id of one listed move, and anything else is refused. Many turns have no real choice, and the model is not asked then.
+Nemotron returns the id of one listed move, and anything else is refused. Many turns have no real choice, and the model is not asked then.
 
 **What it cannot do.** It writes no text and no schedules. Its pick goes through the same gate and coordinator as any other move, and the engine and validator still decide the result. A poor pick changes the conversation, not the allocation.
 
@@ -108,7 +112,9 @@ It is off unless the server sets both variables:
 
 **What NVIDIA receives.** Who is speaking, the offer on the table, the possible moves and their results, the fairness rule, and each group's past shortfalls. Notes, stated needs and the checkpoint are not sent, but the results can hint at whether Boreal needs consecutive slots. Requests go out as soon as Nemotron is selected, before **Run the failure** is pressed.
 
-`npm run dev` does not run the server route, so Nemotron mode falls back to the rules there. The route is public, so add a rate limit for `/api/agent-move` before enabling it.
+`npm run dev` does not run the server route. The option is hidden there unless you set both variables, and then it falls back to the rules. The route is public, so add a rate limit for `/api/agent-move` before enabling it.
+
+**NVIDIA's trial terms.** The hosted model is a preview that needs a preview-authorized key. Under the [NVIDIA API Trial Terms of Service](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf), use without a subscription is for "internal testing and evaluation purposes, not in production" (section 1.4), and the service and its output may not be made available to others beyond that trial access (section 4.2). So do not enable this mode on a public site with a trial key. Terms can change, so check them first.
 
 ## Limitations
 
@@ -120,15 +126,20 @@ It is off unless the server sets both variables:
 
 ## Demo script (about 2.5 minutes)
 
+On a desktop-width window the negotiation appears beside the timeline. On narrower screens it is directly below it.
+
 | Time | Show |
 |---|---|
-| 0:00 | The derived baseline: everyone gets a full result |
-| 0:20 | **Run the failure**: slot 4 goes offline, then Boreal's checkpoint is corrupted and its rule changes |
-| 0:45 | Atlas asks for 1–2, Boreal counters with 2–3, Atlas concedes |
-| 1:10 | The result passes validation, then the fairness table: two ties, then past shortfalls decide |
-| 1:35 | **Call Atlas full** and **Replay the original plan**: both rejected |
-| 1:55 | The checkpoint what-if, which appears after the validated run |
-| 2:15 | The blocked note, limitations and close |
+| 0:00 | The derived baseline: all three groups get a full result |
+| 0:15 | **Run the failure**: slot 1 is spent, slot 4 goes offline, then Boreal's checkpoint is corrupted and its rule changes to two consecutive slots |
+| 0:35 | The agents restate their needs. Atlas asks for 1–2, Boreal counters with 2–3, Cobalt accepts, Atlas concedes |
+| 1:00 | The engine finds nothing fairer, and the validator passes it: Atlas limited, Boreal and Cobalt full |
+| 1:10 | The fairness table: two ties, then past shortfalls decide, 2 against 1 |
+| 1:30 | **Call Atlas full** and **Replay the original plan**: both rejected |
+| 1:50 | The checkpoint what-if, which appears after the validated run: (3, 2, 3) against (3, 2, 2) |
+| 2:10 | **Send it through the gate**: the note is blocked. Then the limitations: rule-based agents, no AI model in use, no real GPU |
+
+Played without pausing, the run takes about 21 seconds. Use **Step** to talk through it.
 
 ## Deploy
 
@@ -138,3 +149,17 @@ npx vercel deploy --prod
 ```
 
 `vercel.json` holds the build settings and security headers. The page may connect only to its own site.
+
+## Credits
+
+| Material | Used for | Licence |
+|---|---|---|
+| [React and React DOM](https://react.dev/) | Interface | MIT |
+| [Archivo](https://github.com/Omnibus-Type/Archivo), by The Archivo Project Authors, packaged by [Fontsource](https://fontsource.org/fonts/archivo) | Main typeface | SIL OFL 1.1 |
+| [IBM Plex Mono](https://fontsource.org/fonts/ibm-plex-mono), by IBM, packaged by Fontsource | Code typeface | SIL OFL 1.1 |
+| [Vite](https://vite.dev) and its [React plugin](https://github.com/vitejs/vite-plugin-react) | Build tools | MIT |
+| [Vitest](https://vitest.dev) | Tests | MIT |
+| [TypeScript](https://www.typescriptlang.org/) | Type checking | Apache 2.0 |
+| [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped) definitions for Node and React | Type checking | MIT |
+
+The optional mode is written for [NVIDIA Nemotron 3.5 Decision 8B](https://build.nvidia.com/nvidia/nemotron-3.5-decision-8b), a third-party model hosted by NVIDIA. It is not included here, and none of its output is used or shown.

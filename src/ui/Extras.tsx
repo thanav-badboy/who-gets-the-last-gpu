@@ -5,6 +5,9 @@ import { Track } from './Track';
 import { compareCheckpoints } from './comparison';
 import { LEVEL, NAME, explain, scoreText } from './text';
 
+/** Set by vite.config.ts at build time. */
+declare const __NEMOTRON_CONFIGURED__: boolean;
+
 /** Mounted only after a validated run, so nothing here is solved or shown before then. */
 function Comparison() {
   const cases = useMemo(() => compareCheckpoints(), []);
@@ -68,7 +71,9 @@ export function Privacy() {
         <h3>Not hidden from you</h3>
         <p>The research notes are invented for this demo, and anyone can read them in this page’s code. You are also told about Boreal’s checkpoint, because this page sets it. The separation shown here is between the agents.</p>
         <p>It limits what agents share. It is not cryptography, and it assumes agents state their needs truthfully.</p>
-        <p>If you choose Nemotron, each real choice is sent to NVIDIA straight away, before you press Run. It includes who is speaking, the offer on the table, the possible moves and their results, the fairness rule and each group’s past shortfalls. Notes, stated needs and the checkpoint are not sent, but the results can hint at whether Boreal needs consecutive slots.</p>
+        <p>{__NEMOTRON_CONFIGURED__
+          ? 'If you choose Nemotron, each real choice is sent to NVIDIA straight away, before you press Run.'
+          : 'Nemotron, an optional NVIDIA model, is not available in this build, so nothing is sent to NVIDIA. In a build that offers it, choosing it would send each real choice to NVIDIA straight away, before you press Run.'} That includes who is speaking, the offer on the table, the possible moves and their results, the fairness rule and each group’s past shortfalls. Notes, stated needs and the checkpoint are not sent, but the results can hint at whether Boreal needs consecutive slots.</p>
       </div>
     </section>
   );

@@ -80,8 +80,16 @@ footer { max-width: 1288px; margin: 72px auto 0; padding: 20px 24px 36px; color:
 .opener input:focus-visible + span { outline: 3px solid var(--alarm); outline-offset: 2px; }
 .opener p { color: var(--soft); font-size: .9rem; margin-left: 8px; }
 
-.pair { display: grid; grid-template-columns: 1.15fr 1fr; gap: 56px; }
 .panel { min-width: 0; }
+main > .panel { max-width: 760px; }
+/* The talks sit beside the timeline and never make the board taller than it. */
+.board { display: grid; grid-template-columns: minmax(0, 1fr) 348px; gap: 32px; --label: 132px; --result: 92px; --gap: 12px; }
+.board > .panel { position: relative; border-left: 1px solid var(--line); }
+.board > .panel > h2 { font-size: 1.15rem; }
+.board .sub { font-size: .84rem; line-height: 1.35; margin-top: 4px; }
+.board .talk, .board .empty { margin-top: 12px; }
+.board .talk li { padding: 9px 8px 9px 0; font-size: .92rem; line-height: 1.35; }
+.board .talk li::before { margin-top: 3px; }
 .sub, .intro p { color: var(--soft); margin-top: 8px; max-width: 62ch; }
 .empty { margin-top: 20px; padding: 20px 0; border-top: 1px solid var(--line); color: var(--soft); }
 .talk { list-style: none; padding: 0; margin-top: 20px; max-height: 560px; overflow-y: auto; }
@@ -155,14 +163,27 @@ dt { color: var(--soft); font-size: .88rem; } dd { margin: 0; }
 @keyframes seat { from { opacity: 0; transform: translateY(8px); } }
 @keyframes trip { 0%, 40% { background-color: var(--alarm); } }
 
+@media (min-width: 901px) { .board .block { padding: 8px 10px; } .board .now .block b { font-size: clamp(.95rem, 1.3vw, 1.1rem); } }
+@media (min-width: 1181px) {
+  /* Out of flow, so the timeline alone sets the height and the list scrolls inside it. */
+  .board > .panel { display: flex; flex-direction: column; height: 0; min-height: 100%; padding-left: 24px; }
+  /* Also kept above the bottom of a short window, so the newest message shows without scrolling the page. */
+  .board .talk { max-height: max(200px, calc(100vh - 440px)); flex: 1; min-height: 0; }
+}
+@media (max-width: 1180px) {
+  .board { grid-template-columns: minmax(0, 1fr); gap: 24px; --label: 160px; --result: 110px; }
+  .board > .panel { border-left: 0; border-top: 1px solid var(--line); padding-top: 18px; }
+  .board .talk { max-height: 340px; }
+}
 @media (max-width: 900px) {
+  .board { --label: 1fr; }
   :root { --label: 1fr; }
   .row { grid-template-columns: 1fr auto; row-gap: 8px; }
   .row .track { grid-column: 1 / -1; grid-row: 2; }
   .row .result { grid-column: 2; grid-row: 1; text-align: right; }
   .row .label { grid-column: 1; grid-row: 1; }
   .plan { margin-bottom: 20px; }
-  .pair, .bench-body, .cases, .sides { grid-template-columns: minmax(0, 1fr); }
+  .bench-body, .cases, .sides { grid-template-columns: minmax(0, 1fr); }
   .bar { flex-direction: column; align-items: stretch; }
 }
 @media (max-width: 560px) {

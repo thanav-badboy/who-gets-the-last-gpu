@@ -10,6 +10,9 @@ import { NAME, headline, waitingText } from './text';
 import { useNegotiation } from './useNegotiation';
 import { failedView, idleView, viewOf } from './view';
 
+/** Set by vite.config.ts at build time. Only a yes or no reaches the browser. */
+declare const __NEMOTRON_CONFIGURED__: boolean;
+
 const BASELINE = deriveBaseline().result;
 
 export function App() {
@@ -64,7 +67,10 @@ export function App() {
               <ul>{view.failures.map((c) => <li key={c.id}>{c.detail}</li>)}</ul>
             </div>
           )}
-          <Sheet view={view} />
+          <div className="board">
+            <Sheet view={view} />
+            <Transcript log={shown} ms={run.ms} failed={phase === 'failed'} advised={advised} />
+          </div>
           <fieldset className="opener">
             <legend>Who speaks first</legend>
             {AGENTS.map((a) => (
@@ -72,18 +78,15 @@ export function App() {
             ))}
             <p>The conversation changes. The outcome should not.</p>
           </fieldset>
-          <fieldset className="opener">
+          {__NEMOTRON_CONFIGURED__ && <fieldset className="opener">
             <legend>Who picks the moves</legend>
             {[false, true].map((on) => (
               <label key={String(on)}><input type="radio" name="advised" checked={advised === on} onChange={() => dispatch({ type: 'start', advised: on, play: false })} /><span>{on ? 'Nemotron' : 'Rules'}</span></label>
             ))}
             <p>Nemotron, an NVIDIA model, picks only where an agent has a real choice between legal moves. If it fails, the rules take over.</p>
-          </fieldset>
+          </fieldset>}
         </div>
-        <div className="pair">
-          <Transcript log={shown} ms={run.ms} failed={phase === 'failed'} advised={advised} />
-          <Fairness offer={view.offer?.score ?? null} decision={view.decision} official={!intact} stage={view.stage} />
-        </div>
+        <Fairness offer={view.offer?.score ?? null} decision={view.decision} official={!intact} stage={view.stage} />
         <Bench />
         <WhatIf validated={view.stage === 'settled'} onRun={() => { dispatch({ type: 'start', intact: true, play: true }); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />
         <Privacy />
