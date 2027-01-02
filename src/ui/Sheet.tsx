@@ -1,6 +1,6 @@
 import { LEDGER, ORIGINAL_DISCLOSURES } from '../domain/scenario';
 import { AGENTS } from '../domain/types';
-import type { Schedule } from '../domain/types';
+import type { AgentId, Schedule } from '../domain/types';
 import { Track } from './Track';
 import { LEVEL, NAME, ruleText } from './text';
 import type { View } from './view';
@@ -8,14 +8,14 @@ import type { View } from './view';
 const ONLY_SLOT_1: Schedule = ['atlas', null, null, null, null, null];
 const EMPTY: Schedule = [null, null, null, null, null, null];
 
-export function Sheet({ view }: { view: View }) {
+export function Sheet({ view, counter = false, speaker = null }: { view: View; counter?: boolean; speaker?: AgentId | null }) {
   const { stage, baseline, offer, by, slot1Ran, offline, borealMayPause, needs } = view;
   const current = stage === 'failed' ? EMPTY : offer?.schedule ?? (offline ? ONLY_SLOT_1 : baseline.schedule);
   const confirmed = stage === 'planned' || stage === 'settled';
   const status = {
     planned: 'As planned',
     open: 'Open for renegotiation',
-    offered: `Offered by ${by}`,
+    offered: `${counter ? 'Counteroffer' : 'Offered'} by ${by}`,
     unchecked: 'Waiting for validation',
     settled: 'Settled and validated',
     rejected: 'Rejected by the validator',
@@ -24,7 +24,7 @@ export function Sheet({ view }: { view: View }) {
   const tally = offer ? `${offer.score[1]} full, ${offer.score[0] - offer.score[1]} limited` : `${baseline.score[1]} full`;
   const total = stage === 'rejected' ? 'Not valid' : stage === 'failed' ? 'No result' : stage === 'open' ? 'Undecided' : tally;
   return (
-    <div className={`sheet is-${stage}`}>
+    <div className={`sheet is-${stage}${counter ? ' countered' : ''}`}>
       <h2 className="sr">GPU timeline</h2>
       <div className="row hours" aria-hidden="true">
         <div />
@@ -51,7 +51,7 @@ export function Sheet({ view }: { view: View }) {
           const level = offer?.levels[a] ?? (stage === 'planned' ? baseline.levels[a] : null);
           const shown = stage === 'rejected' ? 'Not valid' : stage === 'failed' ? 'No result' : level ? LEVEL[level] : 'Undecided';
           return (
-            <div className="row need" key={a}>
+            <div className={`row need ${a}${speaker === a ? ' speaking' : ''}`} key={a}>
               <div className="label"><h3><i className={`key ${a}`} />{NAME[a]}</h3><p>{LEDGER[a] === 1 ? '1 past shortfall' : `${LEDGER[a]} past shortfalls`}</p></div>
               <div className="track">
                 {current.map((o, i) => o === a && <div key={i} className={`held ${a}`} style={{ gridColumn: i + 1 }} />)}

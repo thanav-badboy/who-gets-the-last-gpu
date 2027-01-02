@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AGENTS } from '../domain/types';
 import type { AgentId, Level } from '../domain/types';
 import { validate } from '../validator/validator';
+import { Seal } from './Seal';
 import { LEVEL, NAME } from './text';
 
 type Claims = Record<AgentId, Level>;
@@ -64,7 +65,13 @@ export function Bench() {
           </div>
         </div>
         <div className={`verdict ${report.valid ? 'ok' : 'bad'}`}>
-          <h3 aria-live="polite">{report.valid ? 'Accepted' : 'Rejected'}</h3>
+          <div className="moment">
+            <Seal pass={report.valid} />
+            <div>
+              <h3 aria-live="polite">{report.valid ? 'Accepted' : 'Rejected'}</h3>
+              <p className="proof">{report.valid ? `All ${report.checks.length} checks pass for this simulated schedule.` : `Failed ${report.checks.filter((c) => c.status === 'fail').length} of ${report.checks.length} checks.`}</p>
+            </div>
+          </div>
           <ul>
             {report.checks.map((c) => (
               <li key={c.id} className={c.status}><b>{c.label}<span>{c.status === 'pass' ? 'Pass' : c.status === 'fail' ? 'Fail' : 'Not run'}</span></b>{c.status !== 'pass' && <p>{c.detail}</p>}</li>

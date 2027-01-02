@@ -3,9 +3,11 @@ import { deriveBaseline } from '../coordinator/coordinator';
 import { AGENTS } from '../domain/types';
 import { Bench } from './Bench';
 import { Privacy, WhatIf } from './Extras';
+import { Seal } from './Seal';
 import { Sheet } from './Sheet';
 import { Fairness, Transcript } from './Talks';
 import { atEnd } from './playback';
+import { isCounter, scrollBehavior, speakerOf } from './presence';
 import { NAME, headline, waitingText } from './text';
 import { useNegotiation } from './useNegotiation';
 import { failedView, idleView, viewOf } from './view';
@@ -28,6 +30,7 @@ export function App() {
     [phase, shown],
   );
   const event = shown.at(-1);
+  const checks = event?.kind === 'validated' ? event.report.checks : null;
   const line = phase === 'failed' ? `The run failed. ${run.error}` : event ? headline(event) : waitingText(advised);
 
   const press = () => {
@@ -46,10 +49,16 @@ export function App() {
         <p className="sim">{advised ? 'Simulation. No real GPU. Nemotron may pick moves, never the result.' : 'Simulation with rule-based agents. No real GPU, no AI model in use.'}</p>
       </header>
       <main>
-        <div className="stage" ref={top}>
+        <div className={`stage at-${view.stage}`} ref={top}>
           {intact && <p className="banner">What-if: Boreal’s checkpoint survives. This is not the PS05 scenario. <button onClick={() => dispatch({ type: 'start', intact: false, play: false })}>Return to PS05</button></p>}
           <div className="bar">
-            <p className="headline" aria-live="polite">{line}</p>
+            <div className="moment">
+              {checks && <Seal pass={view.stage === 'settled'} />}
+              <div>
+                <p className="headline" aria-live="polite">{line}</p>
+                {checks && <p className="proof">Passed {checks.filter((c) => c.status === 'pass').length} of {checks.length} validator checks. {view.decision && <a href="#fair">See why it’s fair</a>}</p>}
+              </div>
+            </div>
             <div className="controls">
               {phase === 'failed' ? <button className="primary" onClick={() => dispatch({ type: 'start', play: false })}>Try again</button> : (
                 <>
@@ -68,7 +77,7 @@ export function App() {
             </div>
           )}
           <div className="board">
-            <Sheet view={view} />
+            <Sheet view={view} counter={isCounter(shown)} speaker={speakerOf(event)} />
             <Transcript log={shown} ms={run.ms} failed={phase === 'failed'} advised={advised} />
           </div>
           <fieldset className="opener">
@@ -88,7 +97,7 @@ export function App() {
         </div>
         <Fairness offer={view.offer?.score ?? null} decision={view.decision} official={!intact} stage={view.stage} />
         <Bench />
-        <WhatIf validated={view.stage === 'settled'} onRun={() => { dispatch({ type: 'start', intact: true, play: true }); top.current?.scrollIntoView({ behavior: 'smooth' }); }} />
+        <WhatIf validated={view.stage === 'settled'} onRun={() => { dispatch({ type: 'start', intact: true, play: true }); top.current?.scrollIntoView({ behavior: scrollBehavior() }); }} />
         <Privacy />
       </main>
       <footer>HackOrbit’27, PS05. Three simulated agents, six slots, no real GPU.</footer>
